@@ -19,7 +19,7 @@ def triangle_csc(pts):
 
 def voronoi(P):
     delauny = Delaunay(P)
-    triangles = delauny.points[delauny.vertices]
+    triangles = delauny.points[delauny.simplices]
 
     lines = []
 
