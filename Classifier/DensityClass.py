@@ -2,7 +2,6 @@ from ClassifierMain import *
 from numpy import nanmax, argmax, unravel_index
 from scipy.spatial.distance import pdist, squareform, directed_hausdorff
 from functools import reduce
-from time import clock
 from matplotlib.path import Path
 import operator
 
