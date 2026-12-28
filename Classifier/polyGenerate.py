@@ -1,75 +1,83 @@
-import numpy as np
+"""Draw polynomiographs: pictures of Newton's method on a polynomial.
+
+    python polyGenerate.py                            # z^5 - 1
+    python polyGenerate.py 1 0 -2 2 --cmap twilight   # z^3 - 2z + 2
+"""
+import argparse
+
 import matplotlib.pyplot as plt
-import random, string
-from PIL import Image
+import numpy as np
 
-def ddx(f,xnot):
-	h = 0.00000000001
-	return (f(xnot+h)-f(xnot))/h
 
-def Newton(z,f,max_iter=100,eps=1e-5):
-	for i in range(max_iter):
-		step = f(z)/ddx(f,z)
-		if abs(step) < eps:
-			return i, z
-		z -= step
-	return i, z
+def ddx(f, z, h=1e-6):
+    """Derivative of f at z: exact for np.poly1d, central difference otherwise."""
+    if isinstance(f, np.poly1d):
+        return f.deriv()(z)
+    return (f(z + h) - f(z - h)) / (2 * h)
 
-def plot_iters(p, pprime, n=200, extent=[-1,1,-1,1], cmap='gray'):
-    """Shows how long it takes to converge to a root using the Newton-Rahphson method."""
-    m = np.zeros((n,n))
+
+def Newton(z, f, max_iter=100, eps=1e-5):
+    """Run Newton's method from every point in z at once.
+
+    Returns (steps, z, converged), each with the same shape as z.
+    """
+    z = np.array(z, dtype=complex)
+    steps = np.full(z.shape, max_iter)
+    active = np.ones(z.shape, dtype=bool)
+    with np.errstate(all="ignore"):
+        for i in range(max_iter):
+            step = f(z[active]) / ddx(f, z[active])
+            done = np.abs(step) < eps
+            z[active] -= step
+            index = np.flatnonzero(active)
+            steps.flat[index[done]] = i
+            # Stop following points that converged or were sent to infinity.
+            active.flat[index[done | ~np.isfinite(step)]] = False
+            if not active.any():
+                break
+    return steps, z, steps < max_iter
+
+
+def polynomiograph(p, n=700, extent=(-1.5, 1.5, -1.5, 1.5), max_iter=100):
+    """Return (image, roots). Each pixel is its root's index plus its step count."""
     xmin, xmax, ymin, ymax = extent
-    for r, x in enumerate(np.linspace(xmin, xmax, n)):
-        for s, y in enumerate(np.linspace(ymin, ymax, n)):
-            z = x + y*1j
-            m[r, s] = newton(z, p, pprime)[0]
-    plt.imshow(m.T, cmap=cmap, extent=extent)
-    plt.show()
+    x, y = np.meshgrid(np.linspace(xmin, xmax, n), np.linspace(ymin, ymax, n))
+    steps, z, converged = Newton(x + 1j * y, p, max_iter)
+    image = steps.astype(float)
+    roots, index = np.unique(np.round(z[converged], 3), return_inverse=True)
+    image[converged] += index.reshape(-1)
+    return image, roots
 
-def plot(p, n=700, extent=[-1.5,1.5,-1.5,1.5], cmap='Reds',save=False):
-    """Shows basin of attraction for convergence to each root using the Newton-Raphson method."""
-    root_count = 0
-    roots = {}
 
-    m = np.zeros((n,n))
-    xmin, xmax, ymin, ymax = extent
-    for r, x in enumerate(np.linspace(xmin, xmax, n)):
-        for s, y in enumerate(np.linspace(ymin, ymax, n)):
-            z = x + y*1j
-            shade, root = Newton(z,p)
-            root = np.round(root, 3)
-            if not root in roots:
-                roots[root] = root_count
-                root_count += 1
-            m[r, s] = roots[root] + shade
-    if not save:
-        plt.imshow(m.T, cmap=cmap, extent=extent)
-        plt.show()
+def plot(p, n=700, extent=(-1.5, 1.5, -1.5, 1.5), cmap="Reds", save=None):
+    """Show the polynomiograph of p, or write it to the path given by save."""
+    image, roots = polynomiograph(p, n, extent)
+    if save:
+        plt.imsave(save, image, cmap=cmap, origin="lower")
     else:
-        s = ''.join(random.choices(string.ascii_uppercase + string.digits, k=10))
-        plt.imsave( "images/"+ s + ".png",m.T,cmap=cmap)
-        return s + ".png"
+        plt.imshow(image, cmap=cmap, extent=extent, origin="lower")
+        plt.xlabel("Re z")
+        plt.ylabel("Im z")
+        plt.show()
+    return roots
 
-# DEMO GRAPHS --------------------------------------------------
 
-#flower
-#f = lambda z: z**5 - 1
-#plot(f,cmap='twilight',extent=[-.75,.75,-.75,.75])
+# More to try:
+#   butterfly  plot(lambda z: z**9 + z**2 - 4*z + 5, cmap="inferno", extent=(-1.1, -0.8, -0.2, 0.2))
+#   tower      plot(lambda z: (z - 5)**3 + z - 1, cmap="brg", extent=(7, 30, -5, 5))
+#   dog        plot(lambda z: z**4 + z - 1, cmap="tab20c", extent=(-0.8, 1.5, -0.9, 0.9))
 
-#butterfly
-#g = lambda z: z**9 + z**2 - 4*z + 5
-#plot(g,cmap='inferno',extent=[-1.1,-0.8,-0.2,0.2])
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Draw the polynomiograph of a polynomial.")
+    parser.add_argument("coefficients", nargs="*", type=complex, default=[1, 0, 0, 0, 0, -1],
+                        help="highest degree first, e.g. 1 0 0 -1 for z^3 - 1")
+    parser.add_argument("-n", type=int, default=700, help="image size in pixels")
+    parser.add_argument("--extent", nargs=4, type=float, default=(-1.5, 1.5, -1.5, 1.5),
+                        metavar=("XMIN", "XMAX", "YMIN", "YMAX"))
+    parser.add_argument("--cmap", default="Reds", help="any Matplotlib colormap")
+    parser.add_argument("--save", metavar="FILE", help="write an image instead of opening a window")
+    args = parser.parse_args()
 
-#building/tower
-#k = lambda z: (z-5)**3 + z - 1
-#plot(k,cmap='brg',extent=[7,30,-5,5])
-
-#dog
-#h = lambda z: (z)**4 + z - 1
-#plot(h,cmap='tab20c',extent=[-0.8,1.5,-0.9,0.9])
-
-#----------------------------------------------------------------
-
-#misc graphs - for demo -
-#f = lambda z: z**3 - 1
-#plot(f,cmap='prism',save=True)
+    p = np.poly1d(args.coefficients)
+    found = plot(p, args.n, args.extent, args.cmap, args.save)
+    print("Roots reached:", ", ".join(f"{r:.3f}" for r in found))
