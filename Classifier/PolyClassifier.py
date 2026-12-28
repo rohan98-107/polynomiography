@@ -7,8 +7,6 @@ import matplotlib.pylab as plt
 from matplotlib.patches import Polygon
 from PIL import Image
 from skimage import filters, morphology, color
-from colormath.color_objects import LabColor
-from colormath.color_diff import delta_e_cie1976
 from numpy.lib.stride_tricks import as_strided
 from scipy.spatial import Delaunay, ConvexHull, convex_hull_plot_2d
 import cv2
@@ -66,11 +64,7 @@ def comparePixels(arr1, arr2, eps=0.001):
     rgb_pixel2 = [[arr2]]
     lab1 = color.rgb2lab(rgb_pixel1)
     lab2 = color.rgb2lab(rgb_pixel2)
-    color1 = LabColor(lab1[0][0][0], lab1[0][0][1], lab1[0][0][2])
-    color2 = LabColor(lab2[0][0][0], lab2[0][0][1], lab2[0][0][2])
-    if delta_e_cie1976(color1, color2) <= eps:
-        return True
-    return False
+    return np.linalg.norm(lab1 - lab2) <= eps  # CIE 1976 color difference
 
 
 # can also be called findDarkestPoint(), however, we need to apply this function n times where n = deg of polynomial
@@ -118,7 +112,7 @@ def gaussian_mask(x, y, shape, amp=1, sigma=15):
     return g
 
 #entropy points
-def generate_max_entropy_points(image,n_points,entropy_width,filter_width,suppression_width,suppression_amplitude):
+def generate_max_entropy_points(image,n_points,entropy_width=0.2,filter_width=0.1,suppression_width=0.3,suppression_amplitude=3):
     # calculate length scale
     ymax, xmax = image.shape[:2]
     length_scale = np.sqrt(xmax*ymax / n_points)
@@ -131,7 +125,7 @@ def generate_max_entropy_points(image,n_points,entropy_width,filter_width,suppre
 
     # filter
     im2 = (
-        255 * filters.gaussian(im2, sigma=filter_width, multichannel=True)
+        255 * filters.gaussian(im2, sigma=filter_width)
     ).astype("uint8")
 
     # calculate entropy
@@ -172,7 +166,7 @@ def triangulation(img_fp,n=100,save=False,img_str=''):
     tri = Delaunay(points)
     fig, ax = plt.subplots(ncols=1, figsize=(18,8), sharey=True)
     ax.scatter(x=points[:, 0], y=points[:, 1], color="k") #draw points
-    draw_triangles(ax, tri.points, tri.vertices)
+    draw_triangles(ax, tri.points, tri.simplices)
 
     if not save:
         #ax = axs[0]
@@ -213,7 +207,7 @@ def findLargestTriangle(img_fp,show=False):
     retval, thresh_gray = cv2.threshold(gray, thresh=100, maxval=255, \
                                        type=cv2.THRESH_BINARY_INV)
 
-    image, contours, hierarchy = cv2.findContours(thresh_gray,cv2.RETR_LIST, \
+    contours, hierarchy = cv2.findContours(thresh_gray,cv2.RETR_LIST, \
                                        cv2.CHAIN_APPROX_SIMPLE)
 
     # Find object with the biggest bounding box
